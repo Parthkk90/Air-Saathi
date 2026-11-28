@@ -1,0 +1,41 @@
+services:
+  air-saathi:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - STT_PROVIDER=${STT_PROVIDER:-sarvam}
+      - TTS_PROVIDER=${TTS_PROVIDER:-sarvam}
+      - STT_CONFIDENCE_THRESHOLD=${STT_CONFIDENCE_THRESHOLD:-0.6}
+      - SILENCE_PROMPT_SECONDS=${SILENCE_PROMPT_SECONDS:-8}
+      - SILENCE_IDLE_SECONDS=${SILENCE_IDLE_SECONDS:-30}
+      - SARVAM_API_KEY=${SARVAM_API_KEY:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - WHISPER_SERVICE_URL=${WHISPER_SERVICE_URL:-}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - AGENT_MODEL=${AGENT_MODEL:-claude-haiku-5-5}
+      - NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL:-}
+      - NEXT_PUBLIC_SUPABASE_ANON_KEY=${NEXT_PUBLIC_SUPABASE_ANON_KEY:-}
+      - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:-}
+      - DATABASE_URL=${DATABASE_URL:-}
+      - PAYMENT_MODE=${PAYMENT_MODE:-simulated}
+      - PAYMENT_SIM_SECRET=${PAYMENT_SIM_SECRET:-air-saathi-demo-secret}
+      - DEFAULT_SPEND_LIMIT_INR=${DEFAULT_SPEND_LIMIT_INR:-500}
+      - DEMO_LAT=${DEMO_LAT:-18.5204}
+      - DEMO_LNG=${DEMO_LNG:-73.8567}
+      - MERCHANT_DEMO_PIN_HASH=${MERCHANT_DEMO_PIN_HASH:-03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4}
+    volumes:
+      - air_saathi_data:/app/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+volumes:
+  air_saathi_data:
