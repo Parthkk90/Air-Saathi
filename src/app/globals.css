@@ -1,0 +1,41 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #090d16;
+  --surface: #121826;
+  --surface-2: #1a2235;
+  --text: #f8fafc;
+  --muted: #cbd5e1;
+  --accent: #f59e0b;
+  --accent-contrast: #090d16;
+  --success: #22c55e;
+  --danger: #ef4444;
+}
+
+html,
+body {
+  background-color: var(--bg);
+  color: var(--text);
+  font-size: 20px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+@keyframes pulse-ring {
+  0% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.65);
+  }
+  70% {
+    transform: scale(1.03);
+    box-shadow: 0 0 0 28px rgba(245, 158, 11, 0);
+  }
+  100% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0);
+  }
+}
+
+.mic-pulsing {
+  animation: pulse-ring 1.6s infinite;
+}
