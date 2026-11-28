@@ -1,41 +1,63 @@
 @import "tailwindcss";
 
-:root {
-  --bg: #090d16;
-  --surface: #121826;
-  --surface-2: #1a2235;
-  --text: #f8fafc;
-  --muted: #cbd5e1;
-  --accent: #f59e0b;
-  --accent-contrast: #090d16;
-  --success: #22c55e;
-  --danger: #ef4444;
+@theme {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+
+  --color-ink: #000000;
+  --color-grouped: #f5f5f7;
+  --color-card: #ffffff;
+  --color-fill: #e5e5ea;
+  --color-secondary: #6e6e73;
+  --color-separator: #c6c6c8;
+
+  --radius-card: 16px;
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-html,
+html {
+  color-scheme: light;
+  scroll-behavior: smooth;
+}
+
 body {
-  background-color: var(--bg);
-  color: var(--text);
-  font-size: 20px;
-  line-height: 1.45;
+  background-color: var(--color-grouped);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
 }
 
-@keyframes pulse-ring {
-  0% {
-    transform: scale(0.95);
-    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.65);
+.pressable {
+  transition: transform 160ms ease-out, opacity 160ms ease-out;
+}
+.pressable:active {
+  transform: scale(0.97);
+  opacity: 0.85;
+  transition-duration: 100ms;
+}
+
+@keyframes pulse-out {
+  from {
+    transform: scale(0.65);
+    opacity: 0.5;
   }
-  70% {
-    transform: scale(1.03);
-    box-shadow: 0 0 0 28px rgba(245, 158, 11, 0);
-  }
-  100% {
-    transform: scale(0.95);
-    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0);
+  to {
+    transform: scale(1.35);
+    opacity: 0;
   }
 }
 
-.mic-pulsing {
-  animation: pulse-ring 1.6s infinite;
+.loop-pulse {
+  animation: pulse-out 2s ease-out infinite;
+}
+
+@keyframes rise {
+  from {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+}
+
+.rise {
+  animation: rise 280ms var(--ease-spring);
 }

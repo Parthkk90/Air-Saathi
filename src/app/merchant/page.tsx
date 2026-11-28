@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Check, Lock, Mic, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Bot, getShopBot } from "@/components/Bot";
 import { SEED_SHOPS } from "@/lib/seed";
 import { speakText } from "@/lib/speech-client";
 import { Order, OrderStatus, Product } from "@/lib/types";
@@ -15,7 +16,6 @@ export default function MerchantDashboardPage() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [summary, setSummary] = useState({ ordersToday: 0, revenueTodayInr: 0 });
 
-  // Add/Edit product form
   const [newName, setNewName] = useState("");
   const [newPrice, setNewPrice] = useState("");
   const [newUnit, setNewUnit] = useState("1 kg");
@@ -135,14 +135,16 @@ export default function MerchantDashboardPage() {
 
   if (!authenticated) {
     return (
-      <section className="mx-auto max-w-md rounded-3xl border border-slate-800 bg-[#121826] p-6 space-y-5">
-        <div className="flex items-center gap-3 text-amber-400">
-          <Lock className="h-7 w-7" />
-          <h1 className="text-3xl font-bold">Merchant Login</h1>
+      <section className="mx-auto max-w-md rounded-[20px] bg-white p-6 space-y-5 shadow-[0_2px_12px_rgba(0,0,0,0.05)]">
+        <div className="flex items-center gap-3 text-black">
+          <div className="flex size-10 items-center justify-center rounded-full bg-[#e5e5ea]">
+            <Lock className="h-5 w-5" />
+          </div>
+          <h1 className="text-2xl font-bold">Merchant Login</h1>
         </div>
-        <p className="text-lg text-slate-300">
-          Enter your shop PIN to manage products, prices, and live orders. (Demo PIN:{" "}
-          <code className="text-amber-300">1234</code>)
+        <p className="text-base text-[#6e6e73]">
+          Enter your shop PIN to manage products, UPI ID, and live orders. (Demo PIN:{" "}
+          <code className="rounded bg-[#f5f5f7] px-1.5 py-0.5 font-semibold text-black">1234</code>)
         </p>
         <form onSubmit={handleLogin} className="space-y-4">
           <input
@@ -152,12 +154,12 @@ export default function MerchantDashboardPage() {
             onChange={(e) => setPin(e.target.value)}
             placeholder="Enter 4-digit PIN"
             aria-label="Shop PIN"
-            className="w-full rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-2xl tracking-widest text-white"
+            className="w-full rounded-full border border-[#c6c6c8] bg-[#f5f5f7] px-5 py-3 text-xl tracking-widest text-black"
           />
-          {pinError && <p className="text-base text-rose-400">{pinError}</p>}
+          {pinError && <p className="text-sm font-medium text-[#ff3b30]">{pinError}</p>}
           <button
             type="submit"
-            className="w-full rounded-xl bg-amber-500 py-3 text-xl font-bold text-slate-950 hover:bg-amber-400"
+            className="pressable w-full rounded-full bg-black py-3.5 text-lg font-semibold text-white"
           >
             Unlock Dashboard
           </button>
@@ -166,10 +168,15 @@ export default function MerchantDashboardPage() {
     );
   }
 
+  const bot = getShopBot(shopId);
+
   return (
-    <div className="space-y-6 pb-16">
+    <div className="space-y-5 pb-16">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-3xl font-bold text-white">Merchant Dashboard</h1>
+        <div className="flex items-center gap-3">
+          <Bot color={bot.color} shape={bot.shape} size={40} mood="awake" />
+          <h1 className="text-2xl font-bold tracking-tight text-black">Merchant</h1>
+        </div>
         <div className="flex items-center gap-2">
           <select
             aria-label="Select shop"
@@ -179,7 +186,7 @@ export default function MerchantDashboardPage() {
               setUpiIdInput("");
               setUpiStatus("");
             }}
-            className="rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-lg font-semibold text-white"
+            className="rounded-full bg-[#e5e5ea] px-4 py-2 text-sm font-semibold text-black"
           >
             {SEED_SHOPS.map((s) => (
               <option key={s.id} value={s.id}>
@@ -191,16 +198,16 @@ export default function MerchantDashboardPage() {
             type="button"
             onClick={loadMerchantData}
             aria-label="Refresh dashboard"
-            className="rounded-xl border border-slate-700 bg-slate-900 p-2.5 text-slate-200 hover:border-amber-400"
+            className="pressable flex size-9 items-center justify-center rounded-full bg-[#e5e5ea] text-black"
           >
-            <RefreshCw className="h-5 w-5" />
+            <RefreshCw className="h-4 w-4" />
           </button>
         </div>
       </div>
 
       {/* Shop UPI ID Editor */}
-      <section className="rounded-3xl border border-slate-800 bg-[#121826] p-5 space-y-3">
-        <h2 className="text-xl font-bold text-amber-400">Shop UPI ID (for UPI Blink)</h2>
+      <section className="rounded-[16px] bg-white p-5 space-y-3 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
+        <h2 className="text-base font-semibold text-black">Shop UPI ID (for UPI Blink)</h2>
         <form
           onSubmit={async (e) => {
             e.preventDefault();
@@ -226,34 +233,34 @@ export default function MerchantDashboardPage() {
             onChange={(e) => setUpiIdInput(e.target.value)}
             placeholder="e.g. yourshop@okaxis"
             aria-label="Shop UPI ID"
-            className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-lg text-white"
+            className="flex-1 rounded-full border border-[#c6c6c8] bg-[#f5f5f7] px-4 py-2 text-base text-black"
           />
           <button
             type="submit"
-            className="rounded-xl bg-amber-500 px-5 py-2.5 text-lg font-bold text-slate-950"
+            className="pressable rounded-full bg-black px-5 py-2 text-sm font-semibold text-white"
           >
             Save UPI
           </button>
         </form>
-        {upiStatus && <p className="text-base text-emerald-300">{upiStatus}</p>}
+        {upiStatus && <p className="text-sm font-medium text-[#34c759]">{upiStatus}</p>}
       </section>
 
       {/* Daily Summary */}
-      <section className="grid grid-cols-2 gap-4">
-        <div className="rounded-2xl border border-slate-800 bg-[#121826] p-4">
-          <p className="text-base text-slate-400">Orders Today</p>
-          <p className="text-3xl font-extrabold text-white">{summary.ordersToday}</p>
+      <section className="grid grid-cols-2 gap-3">
+        <div className="rounded-[16px] bg-white p-4 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
+          <p className="text-xs font-medium uppercase tracking-wide text-[#6e6e73]">Orders Today</p>
+          <p className="mt-1 text-3xl font-bold text-black">{summary.ordersToday}</p>
         </div>
-        <div className="rounded-2xl border border-slate-800 bg-[#121826] p-4">
-          <p className="text-base text-slate-400">Revenue Today</p>
-          <p className="text-3xl font-extrabold text-emerald-400">₹{summary.revenueTodayInr}</p>
+        <div className="rounded-[16px] bg-white p-4 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
+          <p className="text-xs font-medium uppercase tracking-wide text-[#6e6e73]">Revenue Today</p>
+          <p className="mt-1 text-3xl font-bold text-[#34c759]">₹{summary.revenueTodayInr}</p>
         </div>
       </section>
 
       {/* Voice Catalog Update */}
-      <section className="rounded-3xl border border-slate-800 bg-[#121826] p-5 space-y-3">
-        <h2 className="flex items-center gap-2 text-xl font-bold text-amber-400">
-          <Mic className="h-5 w-5" /> Quick Price Update by Voice / Command
+      <section className="rounded-[16px] bg-white p-5 space-y-3 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
+        <h2 className="flex items-center gap-2 text-base font-semibold text-black">
+          <Mic className="h-4 w-4" /> Quick Price Update by Voice / Command
         </h2>
         <form onSubmit={handleVoiceCatalogUpdate} className="flex gap-2">
           <input
@@ -261,40 +268,37 @@ export default function MerchantDashboardPage() {
             value={voiceCommand}
             onChange={(e) => setVoiceCommand(e.target.value)}
             placeholder='e.g. "Milk ka daam 32 rupaye kar do"'
-            className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-lg text-white"
+            className="flex-1 rounded-full border border-[#c6c6c8] bg-[#f5f5f7] px-4 py-2 text-base text-black"
           />
           <button
             type="submit"
-            className="rounded-xl bg-amber-500 px-5 py-2.5 text-lg font-bold text-slate-950"
+            className="pressable rounded-full bg-black px-5 py-2 text-sm font-semibold text-white"
           >
             Update
           </button>
         </form>
-        {voiceStatus && <p className="text-base text-emerald-300">{voiceStatus}</p>}
+        {voiceStatus && <p className="text-sm font-medium text-[#34c759]">{voiceStatus}</p>}
       </section>
 
       {/* Live Incoming Orders */}
-      <section className="rounded-3xl border border-slate-800 bg-[#121826] p-5 space-y-4">
-        <h2 className="text-2xl font-bold text-white">Incoming Orders (Live)</h2>
+      <section className="rounded-[16px] bg-white p-5 space-y-3 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
+        <h2 className="text-lg font-bold text-black">Incoming Orders (Live)</h2>
         {orders.length === 0 ? (
-          <p className="text-lg text-slate-400">No orders yet for this shop.</p>
+          <p className="text-base text-[#6e6e73]">No orders yet for this shop.</p>
         ) : (
-          <div className="space-y-3">
+          <div className="divide-y divide-[#c6c6c8]/50">
             {orders.map((order) => (
-              <div
-                key={order.id}
-                className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 space-y-3"
-              >
+              <div key={order.id} className="py-3 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <p className="text-xl font-bold text-white">
+                    <p className="text-base font-bold text-black">
                       {order.id} · ₹{order.totalInr}
                     </p>
-                    <p className="text-base text-slate-400">
+                    <p className="text-sm text-[#6e6e73]">
                       {order.items.map((i) => `${i.quantity}x ${i.name}`).join(", ")}
                     </p>
                   </div>
-                  <span className="rounded-full bg-amber-500/20 px-3 py-1 text-base font-bold uppercase text-amber-300">
+                  <span className="rounded-full bg-[#f5f5f7] px-3 py-1 text-xs font-bold uppercase text-black">
                     {order.status}
                   </span>
                 </div>
@@ -302,16 +306,16 @@ export default function MerchantDashboardPage() {
                   <button
                     type="button"
                     onClick={() => handleOrderStatus(order.id, "ready")}
-                    className="rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-base font-semibold text-white hover:border-amber-400"
+                    className="pressable rounded-full bg-[#e5e5ea] px-4 py-1.5 text-sm font-semibold text-black"
                   >
                     Mark Ready
                   </button>
                   <button
                     type="button"
                     onClick={() => handleOrderStatus(order.id, "collected")}
-                    className="flex items-center gap-1 rounded-xl bg-emerald-500 px-4 py-2 text-base font-bold text-slate-950 hover:bg-emerald-400"
+                    className="pressable flex items-center gap-1 rounded-full bg-black px-4 py-1.5 text-sm font-semibold text-white"
                   >
-                    <Check className="h-4 w-4" /> Collected
+                    <Check className="h-3.5 w-3.5" /> Collected
                   </button>
                 </div>
               </div>
@@ -321,22 +325,22 @@ export default function MerchantDashboardPage() {
       </section>
 
       {/* Add Product */}
-      <section className="rounded-3xl border border-slate-800 bg-[#121826] p-5 space-y-4">
-        <h2 className="text-2xl font-bold text-white">Add Product</h2>
-        <form onSubmit={handleAddProduct} className="grid gap-3 sm:grid-cols-4">
+      <section className="rounded-[16px] bg-white p-5 space-y-3 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
+        <h2 className="text-lg font-bold text-black">Add Product</h2>
+        <form onSubmit={handleAddProduct} className="grid gap-2.5 sm:grid-cols-4">
           <input
             type="text"
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
             placeholder="Product name"
-            className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-lg text-white sm:col-span-2"
+            className="rounded-full border border-[#c6c6c8] bg-[#f5f5f7] px-4 py-2 text-base text-black sm:col-span-2"
           />
           <input
             type="number"
             value={newPrice}
             onChange={(e) => setNewPrice(e.target.value)}
             placeholder="Price ₹"
-            className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-lg text-white"
+            className="rounded-full border border-[#c6c6c8] bg-[#f5f5f7] px-4 py-2 text-base text-black"
           />
           <div className="flex gap-2">
             <input
@@ -344,12 +348,12 @@ export default function MerchantDashboardPage() {
               value={newUnit}
               onChange={(e) => setNewUnit(e.target.value)}
               placeholder="Unit"
-              className="w-24 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-lg text-white"
+              className="w-24 rounded-full border border-[#c6c6c8] bg-[#f5f5f7] px-3 py-2 text-base text-black"
             />
             <button
               type="submit"
               aria-label="Add product"
-              className="flex items-center justify-center rounded-xl bg-amber-500 px-4 py-2 text-lg font-bold text-slate-950"
+              className="pressable flex size-10 items-center justify-center rounded-full bg-black text-white"
             >
               <Plus className="h-5 w-5" />
             </button>
@@ -358,36 +362,36 @@ export default function MerchantDashboardPage() {
       </section>
 
       {/* Product Catalog */}
-      <section className="rounded-3xl border border-slate-800 bg-[#121826] p-5 space-y-4">
-        <h2 className="text-2xl font-bold text-white">Catalog ({catalog.length} items)</h2>
-        <div className="space-y-3">
+      <section className="rounded-[16px] bg-white p-5 space-y-3 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
+        <h2 className="text-lg font-bold text-black">Catalog ({catalog.length} items)</h2>
+        <div className="divide-y divide-[#c6c6c8]/50">
           {catalog.map((product) => (
             <div
               key={product.id}
-              className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/70 p-4"
+              className="flex flex-wrap items-center justify-between gap-3 py-3"
             >
               <div>
-                <p className="text-xl font-bold text-white">{product.name}</p>
-                <p className="text-base text-slate-400">{product.unit}</p>
+                <p className="text-base font-semibold text-black">{product.name}</p>
+                <p className="text-xs text-[#6e6e73]">{product.unit}</p>
               </div>
-              <div className="flex items-center gap-3">
-                <div className="flex items-center gap-1">
-                  <span className="text-lg text-slate-400">₹</span>
+              <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-1 rounded-full bg-[#f5f5f7] px-3 py-1">
+                  <span className="text-sm text-[#6e6e73]">₹</span>
                   <input
                     type="number"
                     aria-label={`Price for ${product.name}`}
                     defaultValue={product.priceInr}
                     onBlur={(e) => handleUpdatePrice(product, Number(e.target.value))}
-                    className="w-20 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-lg font-bold text-amber-300"
+                    className="w-16 bg-transparent text-base font-bold text-black focus:outline-none"
                   />
                 </div>
                 <button
                   type="button"
                   onClick={() => handleToggleStock(product.id)}
-                  className={`rounded-xl px-3 py-2 text-base font-bold ${
+                  className={`pressable rounded-full px-3.5 py-1.5 text-xs font-semibold ${
                     product.inStock
-                      ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
-                      : "bg-rose-500/20 text-rose-300 border border-rose-500/40"
+                      ? "bg-[#34c759] text-white"
+                      : "bg-[#e5e5ea] text-[#6e6e73]"
                   }`}
                 >
                   {product.inStock ? "In Stock" : "Out of Stock"}
@@ -396,9 +400,9 @@ export default function MerchantDashboardPage() {
                   type="button"
                   onClick={() => handleDeleteProduct(product.id)}
                   aria-label={`Delete ${product.name}`}
-                  className="rounded-xl border border-slate-700 p-2 text-slate-400 hover:text-rose-400"
+                  className="pressable flex size-8 items-center justify-center rounded-full bg-[#f5f5f7] text-[#6e6e73] hover:text-[#ff3b30]"
                 >
-                  <Trash2 className="h-5 w-5" />
+                  <Trash2 className="h-4 w-4" />
                 </button>
               </div>
             </div>

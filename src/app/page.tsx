@@ -2,26 +2,31 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AudioLines,
   CheckCircle2,
   Keyboard,
+  List,
   MapPin,
   Mic,
   MicOff,
   Minus,
+  Navigation,
   Plus,
+  Radar as RadarIcon,
   RefreshCw,
   Settings,
   ShieldAlert,
-  Store,
   Volume2,
   X,
 } from "lucide-react";
+import { Bot, getShopBot } from "@/components/Bot";
+import { SpatialRadar } from "@/components/Radar";
+import { UpiBlinkCard } from "@/components/UpiBlinkCard";
 import {
   speakText,
   startBrowserSpeechRecognition,
   transcribeBlobOrFallback,
 } from "@/lib/speech-client";
-import { UpiBlinkCard } from "@/components/UpiBlinkCard";
 import { AgentTurnResponse, Payment, SessionState, Shop, SupportedLanguage } from "@/lib/types";
 
 const WELCOME_LINE =
@@ -57,12 +62,12 @@ export default function CustomerVoicePage() {
   const [limitInput, setLimitInput] = useState("500");
   const [coords, setCoords] = useState<{ lat?: number; lng?: number }>({});
   const [statusNotice, setStatusNotice] = useState<string>("");
+  const [viewMode, setViewMode] = useState<"radar" | "list">("radar");
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const stopBrowserRecRef = useRef<(() => void) | null>(null);
   const silencePromptTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const silenceIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const hasWelcomedRef = useRef(false);
 
   const clearSilenceTimers = useCallback(() => {
     if (silencePromptTimerRef.current) clearTimeout(silencePromptTimerRef.current);
@@ -95,7 +100,7 @@ export default function CustomerVoicePage() {
     if (typeof navigator !== "undefined" && navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (pos) => setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-        () => setCoords({}) // Falls back to Pune demo coordinates on server
+        () => setCoords({})
       );
     }
   }, []);
@@ -169,9 +174,6 @@ export default function CustomerVoicePage() {
   }, [clearSilenceTimers]);
 
   const startListening = useCallback(async () => {
-    if (!hasWelcomedRef.current) {
-      hasWelcomedRef.current = true;
-    }
     if (isListening) {
       stopListening();
       return;
@@ -180,7 +182,6 @@ export default function CustomerVoicePage() {
     setStatusNotice("");
     setIsListening(true);
 
-    // Silence prompts at 8s and 30s
     silencePromptTimerRef.current = setTimeout(async () => {
       const prompt = "Are you still there? You can continue whenever you're ready.";
       setSpokenText(prompt);
@@ -206,7 +207,7 @@ export default function CustomerVoicePage() {
           (err) => {
             setIsListening(false);
             clearSilenceTimers();
-            setStatusNotice(`Mic fallback: ${err}. You can tap "Type instead".`);
+            setStatusNotice(`Mic fallback: ${err}. Use "Type instead" below.`);
           }
         );
         stopBrowserRecRef.current = stopper;
@@ -249,7 +250,7 @@ export default function CustomerVoicePage() {
     } catch {
       setIsListening(false);
       clearSilenceTimers();
-      setStatusNotice("Microphone access denied or unavailable. Use Type instead.");
+      setStatusNotice("Microphone unavailable. Use Type instead.");
     }
   }, [clearSilenceTimers, handleUtterance, isListening, language, stopListening]);
 
@@ -383,6 +384,7 @@ export default function CustomerVoicePage() {
       body: JSON.stringify({ action: "reset_session", sessionId }),
     });
     setPendingApproval(null);
+    setUpiBlinkPayment(null);
     setReceipt(null);
     setHeardText("");
     setSpokenText(WELCOME_LINE);
@@ -394,26 +396,52 @@ export default function CustomerVoicePage() {
     (sum, item) => sum + item.priceInr * item.quantity,
     0
   );
-  const selectedShop = shops.find((s) => s.id === session?.selectedShopId);
+  const selectedShop = shops.find((s) => s.id === session?.selectedShopId) ?? null;
+  const activeBot = getShopBot(selectedShop?.id);
 
   return (
-    <div className="space-y-6 pb-16">
-      {/* Top Controls Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-base text-slate-300">
-          <MapPin className="h-5 w-5 text-amber-400" aria-hidden="true" />
-          <span>{selectedShop ? selectedShop.name : "Pune (Demo Location)"}</span>
+    <div className="space-y-5 pb-16">
+      {/* Top Bar: Location, Segmented Radar/List, Language, Settings */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 text-sm font-medium text-[#6e6e73]">
+          <MapPin className="h-4 w-4 text-black" aria-hidden="true" />
+          <span className="text-black font-semibold">
+            {selectedShop ? selectedShop.name : "Pune (Demo)"}
+          </span>
         </div>
 
         <div className="flex items-center gap-2">
+          <div className="flex rounded-[10px] bg-[#e5e5ea] p-0.5">
+            <button
+              type="button"
+              onClick={() => setViewMode("radar")}
+              aria-label="Spatial radar view"
+              className={`flex h-7 w-9 items-center justify-center rounded-lg transition ${
+                viewMode === "radar" ? "bg-white text-black shadow-sm" : "text-[#6e6e73]"
+              }`}
+            >
+              <RadarIcon size={15} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("list")}
+              aria-label="List view"
+              className={`flex h-7 w-9 items-center justify-center rounded-lg transition ${
+                viewMode === "list" ? "bg-white text-black shadow-sm" : "text-[#6e6e73]"
+              }`}
+            >
+              <List size={15} />
+            </button>
+          </div>
+
           <select
             aria-label="Preferred language"
             value={language}
             onChange={(e) => setLanguage(e.target.value as SupportedLanguage)}
-            className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-base font-medium text-slate-100"
+            className="rounded-full bg-[#e5e5ea] px-3 py-1.5 text-sm font-semibold text-black"
           >
-            <option value="en-IN">English (India)</option>
-            <option value="hi-IN">Hindi / Hinglish</option>
+            <option value="en-IN">English</option>
+            <option value="hi-IN">Hindi</option>
             <option value="mr-IN">Marathi</option>
             <option value="ta-IN">Tamil</option>
             <option value="bn-IN">Bengali</option>
@@ -423,65 +451,99 @@ export default function CustomerVoicePage() {
           <button
             type="button"
             onClick={() => setShowSettings(true)}
-            aria-label="Open settings and spending limit"
-            className="rounded-xl border border-slate-700 bg-slate-900 p-2.5 text-slate-200 hover:border-amber-400"
+            aria-label="Open settings"
+            className="pressable flex size-9 items-center justify-center rounded-full bg-[#e5e5ea] text-black"
           >
-            <Settings className="h-6 w-6" />
+            <Settings className="h-4 w-4" />
           </button>
         </div>
       </div>
 
-      {/* Spoken Reply Card (always visible & screen-reader live) */}
+      {/* Spatial Radar (Round 1 "With me" Aesthetic) */}
+      {viewMode === "radar" && shops.length > 0 && (
+        <section className="rounded-[20px] bg-white px-4 py-4 shadow-[0_2px_12px_rgba(0,0,0,0.04)]">
+          <SpatialRadar
+            shops={shops}
+            selectedShopId={session?.selectedShopId ?? null}
+            onSelectShop={(shop) => handleUtterance(shop.name, 1.0)}
+          />
+          <p className="mt-1 text-center text-sm text-[#6e6e73]">
+            {selectedShop
+              ? `Connected to ${selectedShop.name} · ${selectedShop.distanceMeters ?? 0}m away`
+              : "Tap a nearby agent or speak to connect"}
+          </p>
+        </section>
+      )}
+
+      {/* Conversation Card (Round 1 Bot + iMessage Bubbles) */}
       <section
         aria-live="polite"
-        aria-label="Air Saathi response"
-        className="rounded-3xl border border-slate-800 bg-[#121826] p-6 shadow-lg"
+        aria-label="Air Saathi conversation"
+        className="rounded-[20px] bg-white p-5 shadow-[0_2px_12px_rgba(0,0,0,0.04)] space-y-4"
       >
-        <div className="mb-2 flex items-center justify-between">
-          <span className="text-sm font-semibold uppercase tracking-wider text-amber-400">
-            Air Saathi says
+        <div className="flex flex-col items-center gap-1.5">
+          <Bot
+            color={activeBot.color}
+            shape={activeBot.shape}
+            size={60}
+            mood={isProcessing ? "speaking" : isListening ? "awake" : "idle"}
+          />
+          <span className="flex items-center gap-1 text-xs font-medium text-[#6e6e73]">
+            <AudioLines size={13} />
+            {isProcessing
+              ? "Thinking..."
+              : isListening
+                ? "Listening..."
+                : selectedShop
+                  ? selectedShop.name
+                  : "Air Saathi"}
           </span>
+        </div>
+
+        <div className="space-y-2.5">
+          {heardText && (
+            <p className="ml-auto max-w-[85%] rounded-[18px] bg-black px-4 py-2.5 text-[18px] leading-snug text-white">
+              {heardText}
+            </p>
+          )}
+          <div className="mr-auto max-w-[92%] rounded-[18px] bg-[#e5e5ea] px-4 py-3 text-[20px] font-medium leading-snug text-black">
+            {spokenText}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between pt-1">
           <button
             type="button"
             onClick={() => speakText(spokenText, language)}
-            aria-label="Replay spoken message"
-            className="flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1 text-sm text-slate-200 hover:border-amber-400"
+            className="pressable flex items-center gap-1.5 rounded-full bg-[#f5f5f7] px-3.5 py-1.5 text-sm font-semibold text-black"
           >
             <Volume2 className="h-4 w-4" /> Replay
           </button>
+          {statusNotice && <p className="text-xs font-medium text-[#ff3b30]">{statusNotice}</p>}
         </div>
-        <p className="text-[24px] font-semibold leading-snug text-white">{spokenText}</p>
-        {heardText && (
-          <p className="mt-3 border-t border-slate-800 pt-3 text-base text-slate-400">
-            I heard: <span className="text-slate-200">&ldquo;{heardText}&rdquo;</span>
-          </p>
-        )}
-        {statusNotice && (
-          <p className="mt-2 text-base font-medium text-amber-300">{statusNotice}</p>
-        )}
       </section>
 
       {/* Over-limit Phone Approval Screen */}
       {pendingApproval && (
         <section
           aria-label="Phone payment approval required"
-          className="rounded-3xl border-2 border-amber-400 bg-amber-950/30 p-6 space-y-5"
+          className="rise rounded-[20px] border-2 border-black bg-white p-5 space-y-4 shadow-[0_4px_20px_rgba(0,0,0,0.08)]"
         >
-          <div className="flex items-center gap-3 text-amber-300">
-            <ShieldAlert className="h-9 w-9 shrink-0" />
-            <h2 className="text-[32px] font-bold leading-tight">Approve Payment</h2>
+          <div className="flex items-center gap-2.5 text-black">
+            <ShieldAlert className="h-7 w-7 shrink-0" />
+            <h2 className="text-2xl font-bold">Approve Payment</h2>
           </div>
-          <p className="text-[22px] text-slate-100">
+          <p className="text-xl text-[#1c1c1e]">
             Order at <strong>{pendingApproval.shopName}</strong> costs{" "}
-            <strong className="text-amber-300">₹{pendingApproval.amountInr}</strong>, which is
-            above your ₹{session?.spendLimitInr ?? 500} limit.
+            <strong>₹{pendingApproval.amountInr}</strong>, above your ₹
+            {session?.spendLimitInr ?? 500} limit.
           </p>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-2 gap-3">
             <button
               type="button"
               onClick={() => handleApprovalDecision("approve")}
               disabled={isProcessing}
-              className="rounded-2xl bg-emerald-500 px-6 py-5 text-2xl font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+              className="pressable rounded-full bg-black py-3.5 text-lg font-semibold text-white disabled:opacity-40"
             >
               Approve
             </button>
@@ -489,7 +551,7 @@ export default function CustomerVoicePage() {
               type="button"
               onClick={() => handleApprovalDecision("decline")}
               disabled={isProcessing}
-              className="rounded-2xl bg-rose-600 px-6 py-5 text-2xl font-bold text-white hover:bg-rose-500 disabled:opacity-50"
+              className="pressable rounded-full bg-[#e5e5ea] py-3.5 text-lg font-semibold text-black disabled:opacity-40"
             >
               Decline
             </button>
@@ -511,48 +573,50 @@ export default function CustomerVoicePage() {
       {receipt && receipt.status === "success" && (
         <section
           aria-label="Order receipt"
-          className="rounded-3xl border-2 border-emerald-500/60 bg-emerald-950/25 p-6 space-y-3"
+          className="rise rounded-[20px] bg-white p-5 space-y-2 shadow-[0_2px_12px_rgba(0,0,0,0.04)]"
         >
-          <div className="flex items-center gap-3 text-emerald-400">
-            <CheckCircle2 className="h-8 w-8" />
-            <h2 className="text-[32px] font-bold">Order Confirmed</h2>
+          <div className="flex items-center gap-2 text-[#34c759]">
+            <CheckCircle2 className="h-7 w-7" />
+            <h2 className="text-2xl font-bold text-black">Order Confirmed</h2>
           </div>
-          <p className="text-xl text-slate-100">
-            Shop: <strong>{receipt.shopName}</strong> — Collect from shop
+          <p className="text-lg text-black">
+            <strong>{receipt.shopName}</strong> — Collect from shop
           </p>
-          <p className="text-xl text-slate-200">
-            Paid: <strong className="text-emerald-300">₹{receipt.amountInr}</strong> (Simulated)
+          <p className="text-lg text-black">
+            Paid: <strong>₹{receipt.amountInr}</strong>
+            {receipt.upiRef ? ` · UTR: ${receipt.upiRef}` : " (Simulated)"}
           </p>
-          <p className="text-base text-slate-400">
-            Transaction ID: {receipt.id} · Order: {receipt.orderId}
+          <p className="text-sm text-[#6e6e73]">
+            TXN: {receipt.id} · Order: {receipt.orderId}
           </p>
         </section>
       )}
 
-      {/* Primary Action: Pulsing Microphone (~25% of viewport) */}
-      {!pendingApproval && (
-        <section className="flex flex-col items-center justify-center py-4">
-          <button
-            type="button"
-            onClick={startListening}
-            disabled={isProcessing}
-            aria-label={isListening ? "Stop listening" : "Tap to speak to Air Saathi"}
-            className={`flex h-48 w-48 flex-col items-center justify-center rounded-full border-4 transition focus:outline-none focus:ring-4 focus:ring-amber-300 ${
-              isListening
-                ? "mic-pulsing border-amber-300 bg-amber-400 text-slate-950"
-                : "border-amber-500/70 bg-amber-500 text-slate-950 hover:bg-amber-400"
-            } disabled:opacity-60`}
-          >
-            {isListening ? <MicOff className="h-16 w-16" /> : <Mic className="h-16 w-16" />}
-            <span className="mt-2 text-xl font-bold">
+      {/* Primary Action: Black Capsule Mic Button */}
+      {!pendingApproval && !upiBlinkPayment && (
+        <section className="flex flex-col items-center gap-3 py-1">
+          <div className="relative flex items-center justify-center">
+            {isListening && (
+              <span className="loop-pulse absolute size-28 rounded-full border-2 border-black/30" />
+            )}
+            <button
+              type="button"
+              onClick={startListening}
+              disabled={isProcessing}
+              aria-label={isListening ? "Stop listening" : "Tap to speak to Air Saathi"}
+              className={`pressable relative flex items-center gap-3 rounded-full px-8 py-5 text-xl font-semibold shadow-[0_6px_20px_rgba(0,0,0,0.14)] ${
+                isListening ? "bg-[#ff3b30] text-white" : "bg-black text-white"
+              } disabled:opacity-50`}
+            >
+              {isListening ? <MicOff className="h-6 w-6" /> : <Mic className="h-6 w-6" />}
               {isProcessing ? "Thinking..." : isListening ? "Listening..." : "Tap & Speak"}
-            </span>
-          </button>
+            </button>
+          </div>
 
           <button
             type="button"
             onClick={() => setShowTypeFallback((v) => !v)}
-            className="mt-4 flex items-center gap-1.5 text-base text-slate-400 underline hover:text-amber-300"
+            className="flex items-center gap-1.5 text-sm font-medium text-[#6e6e73] hover:text-black"
           >
             <Keyboard className="h-4 w-4" />
             {showTypeFallback ? "Hide keyboard" : "Type instead"}
@@ -566,18 +630,18 @@ export default function CustomerVoicePage() {
                 handleUtterance(typedInput, 1.0);
                 setTypedInput("");
               }}
-              className="mt-3 flex w-full gap-2"
+              className="flex w-full gap-2"
             >
               <input
                 type="text"
                 value={typedInput}
                 onChange={(e) => setTypedInput(e.target.value)}
                 placeholder='e.g. "Mujhe two milk packets aur one bread chahiye"'
-                className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-lg text-white placeholder:text-slate-500"
+                className="flex-1 rounded-full border border-[#c6c6c8] bg-white px-4 py-2.5 text-base text-black placeholder:text-[#6e6e73]"
               />
               <button
                 type="submit"
-                className="rounded-xl bg-amber-500 px-5 py-3 text-lg font-bold text-slate-950 hover:bg-amber-400"
+                className="pressable rounded-full bg-black px-5 py-2.5 text-base font-semibold text-white"
               >
                 Send
               </button>
@@ -590,54 +654,51 @@ export default function CustomerVoicePage() {
       {session && session.cart.length > 0 && (
         <section
           aria-label="Your order summary"
-          className="rounded-3xl border border-slate-800 bg-[#121826] p-6 space-y-4"
+          className="rounded-[20px] bg-white p-5 space-y-4 shadow-[0_2px_12px_rgba(0,0,0,0.04)]"
         >
           <div className="flex items-center justify-between">
-            <h2 className="text-[32px] font-bold text-white">Your Order</h2>
-            <span className="text-[32px] font-extrabold text-amber-400">₹{cartTotal}</span>
+            <h2 className="text-2xl font-bold text-black">Your Order</h2>
+            <span className="text-3xl font-bold tracking-tight text-black">₹{cartTotal}</span>
           </div>
 
-          <ul className="space-y-3">
+          <ul className="divide-y divide-[#c6c6c8]/50">
             {session.cart.map((item) => (
-              <li
-                key={item.productId}
-                className="flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-900/70 px-4 py-3"
-              >
+              <li key={item.productId} className="flex items-center justify-between py-3">
                 <div>
-                  <p className="text-2xl font-bold text-white">{item.name}</p>
-                  <p className="text-base text-slate-400">
+                  <p className="text-lg font-semibold text-black">{item.name}</p>
+                  <p className="text-sm text-[#6e6e73]">
                     ₹{item.priceInr} / {item.unit}
                   </p>
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2.5">
                   <button
                     type="button"
                     aria-label={`Decrease ${item.name} quantity`}
                     onClick={() => handleCartDelta(item.productId, -1)}
-                    className="flex h-12 w-12 items-center justify-center rounded-xl border border-slate-700 bg-slate-800 text-white hover:border-amber-400"
+                    className="pressable flex size-9 items-center justify-center rounded-full bg-[#e5e5ea] text-black"
                   >
-                    <Minus className="h-6 w-6" />
+                    <Minus className="h-4 w-4" />
                   </button>
-                  <span className="w-8 text-center text-2xl font-bold">{item.quantity}</span>
+                  <span className="w-6 text-center text-lg font-bold">{item.quantity}</span>
                   <button
                     type="button"
                     aria-label={`Increase ${item.name} quantity`}
                     onClick={() => handleCartDelta(item.productId, 1)}
-                    className="flex h-12 w-12 items-center justify-center rounded-xl border border-slate-700 bg-slate-800 text-white hover:border-amber-400"
+                    className="pressable flex size-9 items-center justify-center rounded-full bg-[#e5e5ea] text-black"
                   >
-                    <Plus className="h-6 w-6" />
+                    <Plus className="h-4 w-4" />
                   </button>
                 </div>
               </li>
             ))}
           </ul>
 
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-2.5 sm:grid-cols-2">
             <button
               type="button"
               onClick={() => handlePayNow("upi_blink")}
               disabled={isProcessing}
-              className="w-full rounded-2xl bg-amber-500 py-4 text-xl font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
+              className="pressable w-full rounded-full bg-black py-3.5 text-base font-semibold text-white disabled:opacity-40"
             >
               Pay via UPI Blink (GPay / PhonePe)
             </button>
@@ -645,7 +706,7 @@ export default function CustomerVoicePage() {
               type="button"
               onClick={() => handlePayNow("simulated")}
               disabled={isProcessing}
-              className="w-full rounded-2xl bg-emerald-500 py-4 text-xl font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+              className="pressable w-full rounded-full bg-[#e5e5ea] py-3.5 text-base font-semibold text-black disabled:opacity-40"
             >
               Simulated Pay ₹{cartTotal}
             </button>
@@ -653,34 +714,35 @@ export default function CustomerVoicePage() {
         </section>
       )}
 
-      {/* Nearby Kirana Shops */}
-      <section aria-label="Nearby kirana shops" className="space-y-3">
-        <h2 className="text-2xl font-bold text-slate-200">Nearby Kirana Shops</h2>
-        <div className="grid gap-3">
-          {shops.map((shop, index) => {
+      {/* Nearby Shops Grouped List (Round 1 Row Style) */}
+      <section aria-label="Nearby shops" className="space-y-2">
+        <p className="px-1 text-base font-semibold text-black">Nearby</p>
+        <div className="divide-y divide-[#c6c6c8]/50 rounded-[16px] bg-white shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
+          {shops.map((shop) => {
             const isSelected = session?.selectedShopId === shop.id;
+            const bot = getShopBot(shop.id);
             return (
               <button
                 key={shop.id}
                 type="button"
                 onClick={() => handleUtterance(shop.name, 1.0)}
-                className={`flex items-center justify-between rounded-2xl border p-4 text-left transition ${
-                  isSelected
-                    ? "border-amber-400 bg-amber-500/15"
-                    : "border-slate-800 bg-[#121826] hover:border-slate-600"
+                className={`pressable flex w-full items-center gap-3 px-4 py-3 text-left transition ${
+                  isSelected ? "bg-[#f5f5f7]" : ""
                 }`}
               >
-                <div className="flex items-center gap-3">
-                  <Store className="h-7 w-7 text-amber-400 shrink-0" aria-hidden="true" />
-                  <div>
-                    <p className="text-2xl font-bold text-white">
-                      {index + 1}. {shop.name}
-                    </p>
-                    <p className="text-base text-slate-400">{shop.address}</p>
-                  </div>
+                <Bot
+                  color={bot.color}
+                  shape={bot.shape}
+                  size={38}
+                  mood={isSelected ? "awake" : "idle"}
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[17px] font-semibold text-black">{shop.name}</p>
+                  <p className="truncate text-sm text-[#6e6e73]">{shop.address}</p>
                 </div>
-                <span className="rounded-xl bg-slate-800 px-3 py-1.5 text-base font-semibold text-amber-300">
-                  {shop.distanceMeters ?? 0}m
+                <span className="flex items-center gap-1 text-sm font-medium text-[#6e6e73]">
+                  {shop.distanceMeters ?? 0} m
+                  <Navigation size={12} fill="currentColor" className="rotate-12 text-black" />
                 </span>
               </button>
             );
@@ -694,23 +756,23 @@ export default function CustomerVoicePage() {
           role="dialog"
           aria-modal="true"
           aria-label="Settings"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm"
         >
-          <div className="w-full max-w-md rounded-3xl border border-slate-700 bg-[#121826] p-6 space-y-5">
+          <div className="w-full max-w-md rounded-[20px] bg-white p-6 space-y-5 shadow-2xl">
             <div className="flex items-center justify-between">
-              <h2 className="text-2xl font-bold text-white">Demo Settings</h2>
+              <h2 className="text-xl font-bold text-black">Demo Settings</h2>
               <button
                 type="button"
                 onClick={() => setShowSettings(false)}
                 aria-label="Close settings"
-                className="rounded-lg p-1 text-slate-400 hover:text-white"
+                className="pressable flex size-8 items-center justify-center rounded-full bg-[#e5e5ea] text-black"
               >
-                <X className="h-6 w-6" />
+                <X className="h-4 w-4" />
               </button>
             </div>
 
             <div className="space-y-2">
-              <label htmlFor="spend-limit" className="block text-lg font-semibold text-slate-200">
+              <label htmlFor="spend-limit" className="block text-sm font-semibold text-[#6e6e73]">
                 Spending Limit (₹)
               </label>
               <div className="flex gap-2">
@@ -719,12 +781,12 @@ export default function CustomerVoicePage() {
                   type="number"
                   value={limitInput}
                   onChange={(e) => setLimitInput(e.target.value)}
-                  className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-xl text-white"
+                  className="flex-1 rounded-full border border-[#c6c6c8] bg-[#f5f5f7] px-4 py-2 text-lg text-black"
                 />
                 <button
                   type="button"
                   onClick={() => handleSaveLimit(Number(limitInput || 500))}
-                  className="rounded-xl bg-amber-500 px-4 py-2 text-lg font-bold text-slate-950"
+                  className="pressable rounded-full bg-black px-5 py-2 text-base font-semibold text-white"
                 >
                   Save
                 </button>
@@ -733,27 +795,27 @@ export default function CustomerVoicePage() {
                 <button
                   type="button"
                   onClick={() => handleSaveLimit(80)}
-                  className="rounded-xl border border-amber-500/50 bg-amber-500/15 px-3 py-2 text-base font-semibold text-amber-300"
+                  className="pressable rounded-full bg-[#e5e5ea] px-3.5 py-1.5 text-sm font-semibold text-black"
                 >
                   Demo Over-Limit (₹80)
                 </button>
                 <button
                   type="button"
                   onClick={() => handleSaveLimit(500)}
-                  className="rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-base font-semibold text-slate-200"
+                  className="pressable rounded-full bg-[#e5e5ea] px-3.5 py-1.5 text-sm font-semibold text-black"
                 >
                   Default (₹500)
                 </button>
               </div>
             </div>
 
-            <div className="border-t border-slate-800 pt-4">
+            <div className="border-t border-[#c6c6c8]/50 pt-4">
               <button
                 type="button"
                 onClick={handleResetDemo}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-rose-500/50 bg-rose-500/15 py-3 text-lg font-bold text-rose-300 hover:bg-rose-500/25"
+                className="pressable flex w-full items-center justify-center gap-2 rounded-full bg-[#ff3b30]/10 py-3 text-base font-semibold text-[#ff3b30]"
               >
-                <RefreshCw className="h-5 w-5" /> Reset Demo Seed Data
+                <RefreshCw className="h-4 w-4" /> Reset Demo Seed Data
               </button>
             </div>
           </div>

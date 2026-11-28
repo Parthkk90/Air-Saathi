@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Receipt } from "lucide-react";
+import { Bot, getShopBot } from "@/components/Bot";
 import { Order, Payment } from "@/lib/types";
 
 export default function HistoryPage() {
@@ -18,48 +19,53 @@ export default function HistoryPage() {
   }, []);
 
   return (
-    <div className="space-y-6 pb-16">
-      <div className="flex items-center gap-3">
-        <Receipt className="h-8 w-8 text-amber-400" />
-        <h1 className="text-3xl font-bold text-white">Receipts & Order History</h1>
+    <div className="space-y-5 pb-16">
+      <div className="flex items-center gap-2.5">
+        <Receipt className="h-6 w-6 text-black" />
+        <h1 className="text-2xl font-bold tracking-tight text-black">Receipts</h1>
       </div>
 
       {payments.length === 0 ? (
-        <div className="rounded-3xl border border-slate-800 bg-[#121826] p-8 text-center">
-          <p className="text-xl text-slate-300">No receipts yet. Complete a voice order to see it here.</p>
+        <div className="rounded-[16px] bg-white p-8 text-center shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
+          <p className="text-base text-[#6e6e73]">
+            No receipts yet. Complete a voice or UPI Blink order to see it here.
+          </p>
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="divide-y divide-[#c6c6c8]/50 rounded-[16px] bg-white shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
           {payments.map((p) => {
             const order = orders.find((o) => o.id === p.orderId);
+            const bot = getShopBot(p.shopId);
             return (
-              <article
-                key={p.id}
-                className="rounded-3xl border border-slate-800 bg-[#121826] p-5 space-y-2"
-              >
-                <div className="flex items-center justify-between">
-                  <h2 className="text-2xl font-bold text-white">{p.shopName}</h2>
-                  <span
-                    className={`rounded-full px-3 py-1 text-base font-bold uppercase ${
-                      p.status === "success"
-                        ? "bg-emerald-500/20 text-emerald-300"
-                        : p.status === "pending"
-                          ? "bg-amber-500/20 text-amber-300"
-                          : "bg-rose-500/20 text-rose-300"
-                    }`}
-                  >
-                    {p.status}
-                  </span>
+              <article key={p.id} className="flex items-start gap-3 p-4">
+                <Bot color={bot.color} shape={bot.shape} size={38} mood="awake" />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-lg font-bold text-black">{p.shopName}</h2>
+                    <span className="text-lg font-bold text-black">₹{p.amountInr}</span>
+                  </div>
+                  {order && (
+                    <p className="text-sm text-[#1c1c1e]">
+                      {order.items.map((i) => `${i.quantity}x ${i.name}`).join(", ")}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <p className="text-xs text-[#6e6e73]">
+                      {p.id} · {new Date(p.createdAt).toLocaleString()}
+                    </p>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${
+                        p.status === "success"
+                          ? "bg-[#34c759]/15 text-[#248a3d]"
+                          : p.status === "pending"
+                            ? "bg-[#ff9500]/15 text-[#c93400]"
+                            : "bg-[#ff3b30]/15 text-[#d70015]"
+                      }`}
+                    >
+                      {p.status}
+                    </span>
+                  </div>
                 </div>
-                <p className="text-2xl font-extrabold text-amber-400">₹{p.amountInr}</p>
-                {order && (
-                  <p className="text-lg text-slate-200">
-                    {order.items.map((i) => `${i.quantity}x ${i.name}`).join(", ")}
-                  </p>
-                )}
-                <p className="text-base text-slate-400">
-                  TXN: {p.id} · Order: {p.orderId} · {new Date(p.createdAt).toLocaleString()}
-                </p>
               </article>
             );
           })}
