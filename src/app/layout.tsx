@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import Link from "next/link";
+import { NavBar } from "@/components/NavBar";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -18,47 +18,17 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
-      <body className="min-h-screen bg-[#f5f5f7] text-black antialiased">
+      <body className="min-h-screen bg-[#f5f5f7] text-black antialiased selection:bg-black selection:text-white">
         <div
           role="banner"
-          className="border-b border-[#c6c6c8]/60 bg-white/80 px-4 py-1.5 text-center text-xs font-medium text-[#6e6e73] backdrop-blur"
+          className="border-b border-black/[0.05] bg-white/70 px-4 py-1 text-center text-[11px] font-medium tracking-wide text-[#6e6e73] backdrop-blur"
         >
-          Simulated Demo · Collect from shop · UPI Blink & Simulated INR
+          Simulated Demo · Collect from shop · UPI Blink &amp; Simulated INR
         </div>
 
-        <header className="sticky top-0 z-30 border-b border-[#c6c6c8]/60 bg-[#f5f5f7]/90 backdrop-blur">
-          <div className="mx-auto flex max-w-2xl items-center justify-between px-4 py-3">
-            <Link
-              href="/"
-              className="flex items-center gap-2 text-[22px] font-semibold tracking-tight text-black"
-            >
-              <span className="inline-block size-3 rounded-full bg-black" aria-hidden="true" />
-              Air Saathi
-            </Link>
-            <nav aria-label="Primary navigation" className="flex items-center gap-2 text-sm font-semibold">
-              <Link
-                href="/"
-                className="pressable rounded-full bg-[#e5e5ea] px-3.5 py-1.5 text-black hover:bg-[#d1d1d6]"
-              >
-                Explore
-              </Link>
-              <Link
-                href="/history"
-                className="pressable rounded-full bg-[#e5e5ea] px-3.5 py-1.5 text-black hover:bg-[#d1d1d6]"
-              >
-                Receipts
-              </Link>
-              <Link
-                href="/merchant"
-                className="pressable rounded-full bg-black px-3.5 py-1.5 text-white hover:opacity-90"
-              >
-                Merchant
-              </Link>
-            </nav>
-          </div>
-        </header>
+        <NavBar />
 
-        <main className="mx-auto max-w-2xl px-4 py-5">{children}</main>
+        <main className="mx-auto max-w-xl px-4 pb-28 pt-4">{children}</main>
       </body>
     </html>
   );

@@ -23,6 +23,7 @@ export default function MerchantDashboardPage() {
   const [voiceStatus, setVoiceStatus] = useState("");
   const [upiIdInput, setUpiIdInput] = useState("");
   const [upiStatus, setUpiStatus] = useState("");
+  const [catalogQuery, setCatalogQuery] = useState("");
 
   const loadMerchantData = useCallback(async () => {
     const res = await fetch(`/api/merchant?shopId=${encodeURIComponent(shopId)}`);
@@ -363,9 +364,25 @@ export default function MerchantDashboardPage() {
 
       {/* Product Catalog */}
       <section className="rounded-[16px] bg-white p-5 space-y-3 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
-        <h2 className="text-lg font-bold text-black">Catalog ({catalog.length} items)</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-bold text-black">Catalog ({catalog.length} items)</h2>
+          <input
+            type="search"
+            value={catalogQuery}
+            onChange={(e) => setCatalogQuery(e.target.value)}
+            placeholder="Filter items..."
+            aria-label="Filter catalog items"
+            className="rounded-full border border-[#c6c6c8] bg-[#f5f5f7] px-3.5 py-1.5 text-sm text-black placeholder:text-[#6e6e73]"
+          />
+        </div>
         <div className="divide-y divide-[#c6c6c8]/50">
-          {catalog.map((product) => (
+          {catalog
+            .filter((p) =>
+              !catalogQuery.trim()
+                ? true
+                : p.name.toLowerCase().includes(catalogQuery.trim().toLowerCase())
+            )
+            .map((product) => (
             <div
               key={product.id}
               className="flex flex-wrap items-center justify-between gap-3 py-3"

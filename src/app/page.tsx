@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  AudioLines,
   CheckCircle2,
   Keyboard,
   List,
@@ -14,6 +13,7 @@ import {
   Plus,
   Radar as RadarIcon,
   RefreshCw,
+  Send,
   Settings,
   ShieldAlert,
   Volume2,
@@ -27,7 +27,14 @@ import {
   startBrowserSpeechRecognition,
   transcribeBlobOrFallback,
 } from "@/lib/speech-client";
-import { AgentTurnResponse, Payment, SessionState, Shop, SupportedLanguage } from "@/lib/types";
+import {
+  AgentTurnResponse,
+  Payment,
+  Product,
+  SessionState,
+  Shop,
+  SupportedLanguage,
+} from "@/lib/types";
 
 const WELCOME_LINE =
   "Welcome to Air Saathi. You can ask me to find a shop or buy something nearby. What are you looking for?";
@@ -35,6 +42,12 @@ const WELCOME_LINE =
 const CONFIDENCE_THRESHOLD = 0.6;
 const SILENCE_PROMPT_MS = 8000;
 const SILENCE_IDLE_MS = 30000;
+
+interface ChatMessage {
+  id: string;
+  from: "you" | "agent";
+  text: string;
+}
 
 export default function CustomerVoicePage() {
   const [sessionId] = useState<string>(() => {
@@ -48,8 +61,10 @@ export default function CustomerVoicePage() {
 
   const [session, setSession] = useState<SessionState | null>(null);
   const [shops, setShops] = useState<Shop[]>([]);
-  const [spokenText, setSpokenText] = useState<string>(WELCOME_LINE);
-  const [heardText, setHeardText] = useState<string>("");
+  const [activeCatalog, setActiveCatalog] = useState<Product[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([
+    { id: "welcome", from: "agent", text: WELCOME_LINE },
+  ]);
   const [language, setLanguage] = useState<SupportedLanguage>("en-IN");
   const [isListening, setIsListening] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -72,6 +87,13 @@ export default function CustomerVoicePage() {
   const clearSilenceTimers = useCallback(() => {
     if (silencePromptTimerRef.current) clearTimeout(silencePromptTimerRef.current);
     if (silenceIdleTimerRef.current) clearTimeout(silenceIdleTimerRef.current);
+  }, []);
+
+  const pushAgentLine = useCallback((text: string) => {
+    setMessages((prev) => [
+      ...prev.slice(-7),
+      { id: `a-${Date.now()}-${Math.random()}`, from: "agent", text },
+    ]);
   }, []);
 
   const loadInitialState = useCallback(async () => {
@@ -109,17 +131,33 @@ export default function CustomerVoicePage() {
     loadInitialState();
   }, [loadInitialState]);
 
+  useEffect(() => {
+    if (!session?.selectedShopId) {
+      setActiveCatalog([]);
+      return;
+    }
+    fetch(`/api/shops?shopId=${encodeURIComponent(session.selectedShopId)}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.catalog) setActiveCatalog(d.catalog);
+      })
+      .catch(() => {});
+  }, [session?.selectedShopId]);
+
   const handleUtterance = useCallback(
     async (utterance: string, confidence = 0.95) => {
       clearSilenceTimers();
       const trimmed = utterance.trim();
       if (!trimmed) return;
 
-      setHeardText(trimmed);
+      setMessages((prev) => [
+        ...prev.slice(-7),
+        { id: `u-${Date.now()}`, from: "you", text: trimmed },
+      ]);
 
       if (confidence > 0 && confidence < CONFIDENCE_THRESHOLD) {
         const retryLine = "I couldn't hear you clearly. Could you repeat that?";
-        setSpokenText(retryLine);
+        pushAgentLine(retryLine);
         await speakText(retryLine, language);
         return;
       }
@@ -139,6 +177,7 @@ export default function CustomerVoicePage() {
         const data = (await res.json()) as AgentTurnResponse;
         if (data.session) setSession(data.session);
         if (data.nearbyShops) setShops(data.nearbyShops);
+        if (data.catalog) setActiveCatalog(data.catalog);
         if (data.language) setLanguage(data.language);
 
         if (data.requiresApproval && data.payment) {
@@ -148,17 +187,17 @@ export default function CustomerVoicePage() {
           setReceipt(data.payment);
         }
 
-        setSpokenText(data.reply);
+        pushAgentLine(data.reply);
         await speakText(data.reply, data.language || language);
       } catch {
         const errLine = "Sorry, something went wrong. Please try again.";
-        setSpokenText(errLine);
+        pushAgentLine(errLine);
         await speakText(errLine, language);
       } finally {
         setIsProcessing(false);
       }
     },
-    [clearSilenceTimers, coords.lat, coords.lng, language, sessionId]
+    [clearSilenceTimers, coords.lat, coords.lng, language, pushAgentLine, sessionId]
   );
 
   const stopListening = useCallback(() => {
@@ -184,7 +223,7 @@ export default function CustomerVoicePage() {
 
     silencePromptTimerRef.current = setTimeout(async () => {
       const prompt = "Are you still there? You can continue whenever you're ready.";
-      setSpokenText(prompt);
+      pushAgentLine(prompt);
       await speakText(prompt, language);
     }, SILENCE_PROMPT_MS);
 
@@ -207,7 +246,7 @@ export default function CustomerVoicePage() {
           (err) => {
             setIsListening(false);
             clearSilenceTimers();
-            setStatusNotice(`Mic fallback: ${err}. Use "Type instead" below.`);
+            setStatusNotice(`Mic fallback: ${err}. Use Type instead.`);
           }
         );
         stopBrowserRecRef.current = stopper;
@@ -252,7 +291,7 @@ export default function CustomerVoicePage() {
       clearSilenceTimers();
       setStatusNotice("Microphone unavailable. Use Type instead.");
     }
-  }, [clearSilenceTimers, handleUtterance, isListening, language, stopListening]);
+  }, [clearSilenceTimers, handleUtterance, isListening, language, pushAgentLine, stopListening]);
 
   const handleCartDelta = async (productId: string, delta: number) => {
     const res = await fetch("/api/agent", {
@@ -285,11 +324,11 @@ export default function CustomerVoicePage() {
       if (data.payment?.status === "success") {
         setReceipt(data.payment);
         const line = `Payment successful. Your order has been confirmed. You can collect it from ${data.payment.shopName}.`;
-        setSpokenText(line);
+        pushAgentLine(line);
         await speakText(line, language);
       } else {
         const line = "Payment was declined. Your cart is still saved.";
-        setSpokenText(line);
+        pushAgentLine(line);
         await speakText(line, language);
       }
     } finally {
@@ -313,17 +352,17 @@ export default function CustomerVoicePage() {
       if (mode === "upi_blink" && data.payment) {
         setUpiBlinkPayment(data.payment);
         const line = `Please pay ₹${data.payment.amountInr} to ${data.payment.shopName} using Google Pay, PhonePe, or the QR code.`;
-        setSpokenText(line);
+        pushAgentLine(line);
         await speakText(line, language);
       } else if (data.payment?.requiresApproval && data.payment?.status === "pending") {
         setPendingApproval(data.payment);
         const line = `This order costs ₹${data.payment.amountInr}. Please approve the payment on your phone.`;
-        setSpokenText(line);
+        pushAgentLine(line);
         await speakText(line, language);
       } else if (data.payment?.status === "success") {
         setReceipt(data.payment);
         const line = `Payment successful. Your order has been confirmed. You can collect it from ${data.payment.shopName}.`;
-        setSpokenText(line);
+        pushAgentLine(line);
         await speakText(line, language);
       }
     } finally {
@@ -353,11 +392,11 @@ export default function CustomerVoicePage() {
       if (data.payment?.status === "success") {
         setReceipt(data.payment);
         const line = `Payment confirmed. Your order has been sent to ${data.payment.shopName}.`;
-        setSpokenText(line);
+        pushAgentLine(line);
         await speakText(line, language);
       } else {
         const line = "UPI payment was cancelled. Your cart is still saved.";
-        setSpokenText(line);
+        pushAgentLine(line);
         await speakText(line, language);
       }
     } finally {
@@ -386,8 +425,8 @@ export default function CustomerVoicePage() {
     setPendingApproval(null);
     setUpiBlinkPayment(null);
     setReceipt(null);
-    setHeardText("");
-    setSpokenText(WELCOME_LINE);
+    setActiveCatalog([]);
+    setMessages([{ id: "welcome", from: "agent", text: WELCOME_LINE }]);
     await loadInitialState();
     setShowSettings(false);
   };
@@ -398,39 +437,45 @@ export default function CustomerVoicePage() {
   );
   const selectedShop = shops.find((s) => s.id === session?.selectedShopId) ?? null;
   const activeBot = getShopBot(selectedShop?.id);
+  const latestAgentMessage = [...messages].reverse().find((m) => m.from === "agent")?.text || WELCOME_LINE;
 
   return (
-    <div className="space-y-5 pb-16">
-      {/* Top Bar: Location, Segmented Radar/List, Language, Settings */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-sm font-medium text-[#6e6e73]">
-          <MapPin className="h-4 w-4 text-black" aria-hidden="true" />
-          <span className="text-black font-semibold">
-            {selectedShop ? selectedShop.name : "Pune (Demo)"}
+    <div className="space-y-4">
+      {/* Top Status & Controls */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 rounded-full bg-white px-3.5 py-1.5 shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
+          <MapPin className="h-3.5 w-3.5 text-black" aria-hidden="true" />
+          <span className="text-[13px] font-semibold text-black">
+            {selectedShop ? selectedShop.name : "Pune"}
           </span>
+          {selectedShop && (
+            <span className="text-[12px] text-[#6e6e73]">
+              · {selectedShop.distanceMeters ?? 0}m
+            </span>
+          )}
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="flex rounded-[10px] bg-[#e5e5ea] p-0.5">
+        <div className="flex items-center gap-1.5">
+          <div className="flex rounded-full bg-[#e5e5ea] p-0.5">
             <button
               type="button"
               onClick={() => setViewMode("radar")}
               aria-label="Spatial radar view"
-              className={`flex h-7 w-9 items-center justify-center rounded-lg transition ${
+              className={`flex h-7 w-8 items-center justify-center rounded-full transition ${
                 viewMode === "radar" ? "bg-white text-black shadow-sm" : "text-[#6e6e73]"
               }`}
             >
-              <RadarIcon size={15} />
+              <RadarIcon size={14} />
             </button>
             <button
               type="button"
               onClick={() => setViewMode("list")}
               aria-label="List view"
-              className={`flex h-7 w-9 items-center justify-center rounded-lg transition ${
+              className={`flex h-7 w-8 items-center justify-center rounded-full transition ${
                 viewMode === "list" ? "bg-white text-black shadow-sm" : "text-[#6e6e73]"
               }`}
             >
-              <List size={15} />
+              <List size={14} />
             </button>
           </div>
 
@@ -438,112 +483,165 @@ export default function CustomerVoicePage() {
             aria-label="Preferred language"
             value={language}
             onChange={(e) => setLanguage(e.target.value as SupportedLanguage)}
-            className="rounded-full bg-[#e5e5ea] px-3 py-1.5 text-sm font-semibold text-black"
+            className="rounded-full bg-white px-3 py-1.5 text-[13px] font-semibold text-black shadow-[0_1px_3px_rgba(0,0,0,0.05)]"
           >
-            <option value="en-IN">English</option>
-            <option value="hi-IN">Hindi</option>
-            <option value="mr-IN">Marathi</option>
-            <option value="ta-IN">Tamil</option>
-            <option value="bn-IN">Bengali</option>
-            <option value="te-IN">Telugu</option>
+            <option value="en-IN">EN</option>
+            <option value="hi-IN">HI</option>
+            <option value="mr-IN">MR</option>
+            <option value="ta-IN">TA</option>
+            <option value="bn-IN">BN</option>
+            <option value="te-IN">TE</option>
           </select>
 
           <button
             type="button"
             onClick={() => setShowSettings(true)}
             aria-label="Open settings"
-            className="pressable flex size-9 items-center justify-center rounded-full bg-[#e5e5ea] text-black"
+            className="pressable flex size-8 items-center justify-center rounded-full bg-white text-black shadow-[0_1px_3px_rgba(0,0,0,0.05)]"
           >
             <Settings className="h-4 w-4" />
           </button>
         </div>
       </div>
 
-      {/* Spatial Radar (Round 1 "With me" Aesthetic) */}
+      {/* Spatial Radar */}
       {viewMode === "radar" && shops.length > 0 && (
-        <section className="rounded-[20px] bg-white px-4 py-4 shadow-[0_2px_12px_rgba(0,0,0,0.04)]">
+        <section className="rounded-[22px] border border-black/[0.04] bg-white px-4 py-4 shadow-[0_2px_16px_rgba(0,0,0,0.04)]">
           <SpatialRadar
             shops={shops}
             selectedShopId={session?.selectedShopId ?? null}
             onSelectShop={(shop) => handleUtterance(shop.name, 1.0)}
+            radius={92}
           />
-          <p className="mt-1 text-center text-sm text-[#6e6e73]">
+          <p className="mt-1 text-center text-[12px] font-medium text-[#6e6e73]">
             {selectedShop
-              ? `Connected to ${selectedShop.name} · ${selectedShop.distanceMeters ?? 0}m away`
-              : "Tap a nearby agent or speak to connect"}
+              ? `${selectedShop.name} is active · Tap items or speak to order`
+              : "Tap an agent around you or speak to connect"}
           </p>
         </section>
       )}
 
-      {/* Conversation Card (Round 1 Bot + iMessage Bubbles) */}
+      {/* Quick Menu Strip when a shop is connected */}
+      {selectedShop && activeCatalog.length > 0 && (
+        <section aria-label="Popular items" className="space-y-1.5">
+          <p className="px-1 text-[11px] font-semibold uppercase tracking-wider text-[#6e6e73]">
+            {selectedShop.name} Menu ({activeCatalog.filter((p) => p.inStock).length} available)
+          </p>
+          <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
+            {activeCatalog
+              .filter((p) => p.inStock)
+              .slice(0, 10)
+              .map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleUtterance(`One ${item.name}`, 1.0)}
+                  className="pressable shrink-0 rounded-full border border-black/[0.06] bg-white px-3.5 py-2 text-[13px] font-semibold text-black shadow-[0_1px_4px_rgba(0,0,0,0.04)]"
+                >
+                  {item.name} <span className="text-[#6e6e73]">· ₹{item.priceInr}</span>
+                </button>
+              ))}
+          </div>
+        </section>
+      )}
+
+      {/* Conversation Card */}
       <section
         aria-live="polite"
         aria-label="Air Saathi conversation"
-        className="rounded-[20px] bg-white p-5 shadow-[0_2px_12px_rgba(0,0,0,0.04)] space-y-4"
+        className="rounded-[22px] border border-black/[0.04] bg-white p-4 shadow-[0_2px_16px_rgba(0,0,0,0.04)] space-y-3.5"
       >
-        <div className="flex flex-col items-center gap-1.5">
-          <Bot
-            color={activeBot.color}
-            shape={activeBot.shape}
-            size={60}
-            mood={isProcessing ? "speaking" : isListening ? "awake" : "idle"}
-          />
-          <span className="flex items-center gap-1 text-xs font-medium text-[#6e6e73]">
-            <AudioLines size={13} />
-            {isProcessing
-              ? "Thinking..."
-              : isListening
-                ? "Listening..."
-                : selectedShop
-                  ? selectedShop.name
-                  : "Air Saathi"}
-          </span>
-        </div>
-
-        <div className="space-y-2.5">
-          {heardText && (
-            <p className="ml-auto max-w-[85%] rounded-[18px] bg-black px-4 py-2.5 text-[18px] leading-snug text-white">
-              {heardText}
-            </p>
-          )}
-          <div className="mr-auto max-w-[92%] rounded-[18px] bg-[#e5e5ea] px-4 py-3 text-[20px] font-medium leading-snug text-black">
-            {spokenText}
+        <div className="flex items-center justify-between border-b border-black/[0.05] pb-3">
+          <div className="flex items-center gap-2.5">
+            <Bot
+              color={activeBot.color}
+              shape={activeBot.shape}
+              size={38}
+              mood={isProcessing ? "speaking" : isListening ? "awake" : "idle"}
+            />
+            <div>
+              <p className="text-[15px] font-bold text-black">
+                {selectedShop ? selectedShop.name : "Air Saathi"}
+              </p>
+              <div className="flex items-center gap-1.5 text-[12px] text-[#6e6e73]">
+                {(isListening || isProcessing) && (
+                  <span className="flex h-3 items-center gap-0.5" aria-hidden="true">
+                    {[0, 150, 300].map((d) => (
+                      <span
+                        key={d}
+                        className="loop-wave h-2.5 w-0.5 rounded-full bg-black"
+                        style={{ animationDelay: `${d}ms` }}
+                      />
+                    ))}
+                  </span>
+                )}
+                <span>
+                  {isProcessing
+                    ? "Thinking..."
+                    : isListening
+                      ? "Listening..."
+                      : "Ready for voice"}
+                </span>
+              </div>
+            </div>
           </div>
-        </div>
 
-        <div className="flex items-center justify-between pt-1">
           <button
             type="button"
-            onClick={() => speakText(spokenText, language)}
-            className="pressable flex items-center gap-1.5 rounded-full bg-[#f5f5f7] px-3.5 py-1.5 text-sm font-semibold text-black"
+            onClick={() => speakText(latestAgentMessage, language)}
+            aria-label="Replay last reply"
+            className="pressable flex items-center gap-1 rounded-full bg-[#f5f5f7] px-3 py-1.5 text-[12px] font-semibold text-black"
           >
-            <Volume2 className="h-4 w-4" /> Replay
+            <Volume2 className="h-3.5 w-3.5" /> Replay
           </button>
-          {statusNotice && <p className="text-xs font-medium text-[#ff3b30]">{statusNotice}</p>}
         </div>
+
+        <div className="max-h-60 space-y-2 overflow-y-auto pr-1">
+          {messages.map((m) =>
+            m.from === "you" ? (
+              <p
+                key={m.id}
+                className="rise ml-auto max-w-[82%] rounded-[18px] bg-black px-3.5 py-2 text-[15px] leading-snug text-white"
+              >
+                {m.text}
+              </p>
+            ) : (
+              <p
+                key={m.id}
+                className="rise mr-auto max-w-[88%] rounded-[18px] bg-[#e5e5ea] px-3.5 py-2 text-[16px] font-medium leading-snug text-black"
+              >
+                {m.text}
+              </p>
+            )
+          )}
+        </div>
+
+        {statusNotice && (
+          <p className="text-[12px] font-medium text-[#ff3b30]">{statusNotice}</p>
+        )}
       </section>
 
       {/* Over-limit Phone Approval Screen */}
       {pendingApproval && (
         <section
           aria-label="Phone payment approval required"
-          className="rise rounded-[20px] border-2 border-black bg-white p-5 space-y-4 shadow-[0_4px_20px_rgba(0,0,0,0.08)]"
+          className="rise rounded-[22px] border-2 border-black bg-white p-5 space-y-4 shadow-[0_8px_28px_rgba(0,0,0,0.08)]"
         >
           <div className="flex items-center gap-2.5 text-black">
-            <ShieldAlert className="h-7 w-7 shrink-0" />
-            <h2 className="text-2xl font-bold">Approve Payment</h2>
+            <ShieldAlert className="h-6 w-6 shrink-0" />
+            <h2 className="text-xl font-bold">Approve Payment</h2>
           </div>
-          <p className="text-xl text-[#1c1c1e]">
+          <p className="text-[17px] text-[#1c1c1e]">
             Order at <strong>{pendingApproval.shopName}</strong> costs{" "}
             <strong>₹{pendingApproval.amountInr}</strong>, above your ₹
             {session?.spendLimitInr ?? 500} limit.
           </p>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
               onClick={() => handleApprovalDecision("approve")}
               disabled={isProcessing}
-              className="pressable rounded-full bg-black py-3.5 text-lg font-semibold text-white disabled:opacity-40"
+              className="pressable rounded-full bg-black py-3 text-base font-semibold text-white disabled:opacity-40"
             >
               Approve
             </button>
@@ -551,7 +649,7 @@ export default function CustomerVoicePage() {
               type="button"
               onClick={() => handleApprovalDecision("decline")}
               disabled={isProcessing}
-              className="pressable rounded-full bg-[#e5e5ea] py-3.5 text-lg font-semibold text-black disabled:opacity-40"
+              className="pressable rounded-full bg-[#e5e5ea] py-3 text-base font-semibold text-black disabled:opacity-40"
             >
               Decline
             </button>
@@ -573,80 +671,22 @@ export default function CustomerVoicePage() {
       {receipt && receipt.status === "success" && (
         <section
           aria-label="Order receipt"
-          className="rise rounded-[20px] bg-white p-5 space-y-2 shadow-[0_2px_12px_rgba(0,0,0,0.04)]"
+          className="rise rounded-[22px] border border-[#34c759]/30 bg-white p-5 space-y-2 shadow-[0_2px_16px_rgba(0,0,0,0.04)]"
         >
           <div className="flex items-center gap-2 text-[#34c759]">
-            <CheckCircle2 className="h-7 w-7" />
-            <h2 className="text-2xl font-bold text-black">Order Confirmed</h2>
+            <CheckCircle2 className="h-6 w-6" />
+            <h2 className="text-xl font-bold text-black">Order Confirmed</h2>
           </div>
-          <p className="text-lg text-black">
+          <p className="text-[16px] text-black">
             <strong>{receipt.shopName}</strong> — Collect from shop
           </p>
-          <p className="text-lg text-black">
+          <p className="text-[16px] text-black">
             Paid: <strong>₹{receipt.amountInr}</strong>
             {receipt.upiRef ? ` · UTR: ${receipt.upiRef}` : " (Simulated)"}
           </p>
-          <p className="text-sm text-[#6e6e73]">
+          <p className="text-[12px] text-[#6e6e73]">
             TXN: {receipt.id} · Order: {receipt.orderId}
           </p>
-        </section>
-      )}
-
-      {/* Primary Action: Black Capsule Mic Button */}
-      {!pendingApproval && !upiBlinkPayment && (
-        <section className="flex flex-col items-center gap-3 py-1">
-          <div className="relative flex items-center justify-center">
-            {isListening && (
-              <span className="loop-pulse absolute size-28 rounded-full border-2 border-black/30" />
-            )}
-            <button
-              type="button"
-              onClick={startListening}
-              disabled={isProcessing}
-              aria-label={isListening ? "Stop listening" : "Tap to speak to Air Saathi"}
-              className={`pressable relative flex items-center gap-3 rounded-full px-8 py-5 text-xl font-semibold shadow-[0_6px_20px_rgba(0,0,0,0.14)] ${
-                isListening ? "bg-[#ff3b30] text-white" : "bg-black text-white"
-              } disabled:opacity-50`}
-            >
-              {isListening ? <MicOff className="h-6 w-6" /> : <Mic className="h-6 w-6" />}
-              {isProcessing ? "Thinking..." : isListening ? "Listening..." : "Tap & Speak"}
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setShowTypeFallback((v) => !v)}
-            className="flex items-center gap-1.5 text-sm font-medium text-[#6e6e73] hover:text-black"
-          >
-            <Keyboard className="h-4 w-4" />
-            {showTypeFallback ? "Hide keyboard" : "Type instead"}
-          </button>
-
-          {showTypeFallback && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!typedInput.trim()) return;
-                handleUtterance(typedInput, 1.0);
-                setTypedInput("");
-              }}
-              className="flex w-full gap-2"
-            >
-              <input
-                type="text"
-                value={typedInput}
-                onChange={(e) => setTypedInput(e.target.value)}
-                placeholder='e.g. "Mujhe two milk packets aur one bread chahiye"'
-                className="flex-1 rounded-full border border-[#c6c6c8] bg-white px-4 py-2.5 text-base text-black placeholder:text-[#6e6e73]"
-              />
-              <button
-                type="submit"
-                className="pressable rounded-full bg-black px-5 py-2.5 text-base font-semibold text-white"
-              >
-                Send
-              </button>
-            </form>
-          )}
         </section>
       )}
 
@@ -654,51 +694,51 @@ export default function CustomerVoicePage() {
       {session && session.cart.length > 0 && (
         <section
           aria-label="Your order summary"
-          className="rounded-[20px] bg-white p-5 space-y-4 shadow-[0_2px_12px_rgba(0,0,0,0.04)]"
+          className="rounded-[22px] border border-black/[0.04] bg-white p-5 space-y-4 shadow-[0_2px_16px_rgba(0,0,0,0.04)]"
         >
           <div className="flex items-center justify-between">
-            <h2 className="text-2xl font-bold text-black">Your Order</h2>
-            <span className="text-3xl font-bold tracking-tight text-black">₹{cartTotal}</span>
+            <h2 className="text-xl font-bold text-black">Your Order</h2>
+            <span className="text-2xl font-bold tracking-tight text-black">₹{cartTotal}</span>
           </div>
 
-          <ul className="divide-y divide-[#c6c6c8]/50">
+          <ul className="divide-y divide-[#c6c6c8]/40">
             {session.cart.map((item) => (
-              <li key={item.productId} className="flex items-center justify-between py-3">
+              <li key={item.productId} className="flex items-center justify-between py-2.5">
                 <div>
-                  <p className="text-lg font-semibold text-black">{item.name}</p>
-                  <p className="text-sm text-[#6e6e73]">
+                  <p className="text-[16px] font-semibold text-black">{item.name}</p>
+                  <p className="text-[12px] text-[#6e6e73]">
                     ₹{item.priceInr} / {item.unit}
                   </p>
                 </div>
-                <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
                     aria-label={`Decrease ${item.name} quantity`}
                     onClick={() => handleCartDelta(item.productId, -1)}
-                    className="pressable flex size-9 items-center justify-center rounded-full bg-[#e5e5ea] text-black"
+                    className="pressable flex size-8 items-center justify-center rounded-full bg-[#e5e5ea] text-black"
                   >
-                    <Minus className="h-4 w-4" />
+                    <Minus className="h-3.5 w-3.5" />
                   </button>
-                  <span className="w-6 text-center text-lg font-bold">{item.quantity}</span>
+                  <span className="w-6 text-center text-[15px] font-bold">{item.quantity}</span>
                   <button
                     type="button"
                     aria-label={`Increase ${item.name} quantity`}
                     onClick={() => handleCartDelta(item.productId, 1)}
-                    className="pressable flex size-9 items-center justify-center rounded-full bg-[#e5e5ea] text-black"
+                    className="pressable flex size-8 items-center justify-center rounded-full bg-[#e5e5ea] text-black"
                   >
-                    <Plus className="h-4 w-4" />
+                    <Plus className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </li>
             ))}
           </ul>
 
-          <div className="grid gap-2.5 sm:grid-cols-2">
+          <div className="grid gap-2 sm:grid-cols-2">
             <button
               type="button"
               onClick={() => handlePayNow("upi_blink")}
               disabled={isProcessing}
-              className="pressable w-full rounded-full bg-black py-3.5 text-base font-semibold text-white disabled:opacity-40"
+              className="pressable w-full rounded-full bg-black py-3 text-[15px] font-semibold text-white disabled:opacity-40"
             >
               Pay via UPI Blink (GPay / PhonePe)
             </button>
@@ -706,7 +746,7 @@ export default function CustomerVoicePage() {
               type="button"
               onClick={() => handlePayNow("simulated")}
               disabled={isProcessing}
-              className="pressable w-full rounded-full bg-[#e5e5ea] py-3.5 text-base font-semibold text-black disabled:opacity-40"
+              className="pressable w-full rounded-full bg-[#e5e5ea] py-3 text-[15px] font-semibold text-black disabled:opacity-40"
             >
               Simulated Pay ₹{cartTotal}
             </button>
@@ -714,10 +754,12 @@ export default function CustomerVoicePage() {
         </section>
       )}
 
-      {/* Nearby Shops Grouped List (Round 1 Row Style) */}
-      <section aria-label="Nearby shops" className="space-y-2">
-        <p className="px-1 text-base font-semibold text-black">Nearby</p>
-        <div className="divide-y divide-[#c6c6c8]/50 rounded-[16px] bg-white shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
+      {/* Nearby Shops Grouped List */}
+      <section aria-label="Nearby shops" className="space-y-1.5">
+        <p className="px-1 text-[11px] font-semibold uppercase tracking-wider text-[#6e6e73]">
+          Nearby Agents
+        </p>
+        <div className="divide-y divide-[#c6c6c8]/40 rounded-[18px] border border-black/[0.04] bg-white shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
           {shops.map((shop) => {
             const isSelected = session?.selectedShopId === shop.id;
             const bot = getShopBot(shop.id);
@@ -726,29 +768,94 @@ export default function CustomerVoicePage() {
                 key={shop.id}
                 type="button"
                 onClick={() => handleUtterance(shop.name, 1.0)}
-                className={`pressable flex w-full items-center gap-3 px-4 py-3 text-left transition ${
+                className={`pressable flex w-full items-center gap-3 px-4 py-3 text-left transition first:rounded-t-[18px] last:rounded-b-[18px] ${
                   isSelected ? "bg-[#f5f5f7]" : ""
                 }`}
               >
                 <Bot
                   color={bot.color}
                   shape={bot.shape}
-                  size={38}
+                  size={36}
                   mood={isSelected ? "awake" : "idle"}
                 />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[17px] font-semibold text-black">{shop.name}</p>
-                  <p className="truncate text-sm text-[#6e6e73]">{shop.address}</p>
+                  <p className="truncate text-[15px] font-semibold text-black">{shop.name}</p>
+                  <p className="truncate text-[12px] text-[#6e6e73]">{shop.address}</p>
                 </div>
-                <span className="flex items-center gap-1 text-sm font-medium text-[#6e6e73]">
+                <span className="flex items-center gap-1 text-[13px] font-medium text-[#6e6e73]">
                   {shop.distanceMeters ?? 0} m
-                  <Navigation size={12} fill="currentColor" className="rotate-12 text-black" />
+                  <Navigation size={11} fill="currentColor" className="rotate-12 text-black" />
                 </span>
               </button>
             );
           })}
         </div>
       </section>
+
+      {/* Sticky Bottom Frosted Voice Dock */}
+      {!pendingApproval && !upiBlinkPayment && (
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-black/[0.06] bg-white/85 px-4 py-3 backdrop-blur-xl">
+          <div className="mx-auto max-w-xl space-y-2">
+            {showTypeFallback && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!typedInput.trim()) return;
+                  handleUtterance(typedInput, 1.0);
+                  setTypedInput("");
+                }}
+                className="flex gap-2"
+              >
+                <input
+                  type="text"
+                  value={typedInput}
+                  onChange={(e) => setTypedInput(e.target.value)}
+                  placeholder='e.g. "Mujhe two milk packets aur one bread chahiye"'
+                  className="flex-1 rounded-full border border-[#c6c6c8] bg-[#f5f5f7] px-4 py-2 text-[15px] text-black placeholder:text-[#6e6e73]"
+                />
+                <button
+                  type="submit"
+                  aria-label="Send message"
+                  className="pressable flex size-10 items-center justify-center rounded-full bg-black text-white"
+                >
+                  <Send className="h-4 w-4" />
+                </button>
+              </form>
+            )}
+
+            <div className="flex items-center justify-center gap-3">
+              <div className="relative flex flex-1 items-center justify-center">
+                {isListening && (
+                  <span className="loop-pulse absolute h-12 w-48 rounded-full border-2 border-[#ff3b30]/40" />
+                )}
+                <button
+                  type="button"
+                  onClick={startListening}
+                  disabled={isProcessing}
+                  aria-label={isListening ? "Stop listening" : "Tap to speak to Air Saathi"}
+                  className={`pressable relative flex w-full max-w-xs items-center justify-center gap-2.5 rounded-full py-3.5 text-[16px] font-semibold shadow-[0_4px_16px_rgba(0,0,0,0.14)] ${
+                    isListening ? "bg-[#ff3b30] text-white" : "bg-black text-white"
+                  } disabled:opacity-50`}
+                >
+                  {isListening ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
+                  {isProcessing ? "Thinking..." : isListening ? "Listening..." : "Tap & Speak"}
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowTypeFallback((v) => !v)}
+                aria-label={showTypeFallback ? "Hide keyboard" : "Type instead"}
+                className={`pressable flex size-12 items-center justify-center rounded-full ${
+                  showTypeFallback ? "bg-black text-white" : "bg-[#e5e5ea] text-black"
+                }`}
+              >
+                <Keyboard className="h-5 w-5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Settings Modal */}
       {showSettings && (
@@ -758,7 +865,7 @@ export default function CustomerVoicePage() {
           aria-label="Settings"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm"
         >
-          <div className="w-full max-w-md rounded-[20px] bg-white p-6 space-y-5 shadow-2xl">
+          <div className="w-full max-w-md rounded-[22px] bg-white p-6 space-y-5 shadow-2xl">
             <div className="flex items-center justify-between">
               <h2 className="text-xl font-bold text-black">Demo Settings</h2>
               <button
@@ -786,7 +893,7 @@ export default function CustomerVoicePage() {
                 <button
                   type="button"
                   onClick={() => handleSaveLimit(Number(limitInput || 500))}
-                  className="pressable rounded-full bg-black px-5 py-2 text-base font-semibold text-white"
+                  className="pressable rounded-full bg-black px-5 py-2 text-sm font-semibold text-white"
                 >
                   Save
                 </button>
@@ -795,14 +902,14 @@ export default function CustomerVoicePage() {
                 <button
                   type="button"
                   onClick={() => handleSaveLimit(80)}
-                  className="pressable rounded-full bg-[#e5e5ea] px-3.5 py-1.5 text-sm font-semibold text-black"
+                  className="pressable rounded-full bg-[#e5e5ea] px-3.5 py-1.5 text-xs font-semibold text-black"
                 >
                   Demo Over-Limit (₹80)
                 </button>
                 <button
                   type="button"
                   onClick={() => handleSaveLimit(500)}
-                  className="pressable rounded-full bg-[#e5e5ea] px-3.5 py-1.5 text-sm font-semibold text-black"
+                  className="pressable rounded-full bg-[#e5e5ea] px-3.5 py-1.5 text-xs font-semibold text-black"
                 >
                   Default (₹500)
                 </button>
@@ -813,7 +920,7 @@ export default function CustomerVoicePage() {
               <button
                 type="button"
                 onClick={handleResetDemo}
-                className="pressable flex w-full items-center justify-center gap-2 rounded-full bg-[#ff3b30]/10 py-3 text-base font-semibold text-[#ff3b30]"
+                className="pressable flex w-full items-center justify-center gap-2 rounded-full bg-[#ff3b30]/10 py-3 text-sm font-semibold text-[#ff3b30]"
               >
                 <RefreshCw className="h-4 w-4" /> Reset Demo Seed Data
               </button>
